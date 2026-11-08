@@ -1,4 +1,6 @@
-"""Automatic replies under the pinned "what are your playoff odds?" post.
+"""Automatic replies to people who ask @fflensapp for something: replies under the pinned "what are your playoff odds?" post,
+and any post that tags @fflensapp with a Sleeper username (with "roast", "rate" or "grade" it sends a team report card instead).
+Nobody gets a reply they didn't ask for: outside the pinned thread, a post is only answered if it tags us AND a Sleeper username checks out.
 
 Someone replies with their Sleeper username -> we find their in-season league and team on Sleeper, open that league's
 Playoff Odds page on fflens.app in headless Chrome (the same 6,000-season simulation the site runs), press
@@ -15,7 +17,7 @@ import base64, json, os, re, ssl, sys, urllib.parse, urllib.request
 SITE = "https://fflens.app"
 PER_RUN, PER_DAY = 6, 60
 CTX = ssl.create_default_context(cafile="/etc/ssl/cert.pem") if sys.platform == "darwin" and os.path.exists("/etc/ssl/cert.pem") else None
-STOP = {"my", "is", "the", "and", "for", "username", "user", "name", "sleeper", "league", "team", "please", "pls", "thanks", "here", "its", "it's", "me", "do", "mine", "hey", "hi", "yo", "what", "about"}
+STOP = {"fflensapp", "roast", "rate", "grade", "rating", "report", "card", "team", "odds", "playoff", "playoffs", "my", "is", "the", "and", "for", "username", "user", "name", "sleeper", "league", "team", "please", "pls", "thanks", "here", "its", "it's", "me", "do", "mine", "hey", "hi", "yo", "what", "about"}
 
 
 def sget(path):
@@ -66,8 +68,8 @@ def find_team(text, known=None):
 
 
 def render(lid, rid, btn="#shScen"):
-    """-> (png bytes, share text) from fflens.app's own Playoff Odds page, or (None, reason).
-    btn: "#shScen" = one team's playoff picture, "#shRace" = the whole league's race"""
+    """-> (png bytes, share text) from fflens.app's own pages, or (None, reason).
+    btn: "#shScen" = one team's playoff picture, "#shRace" = the whole league's race (Playoffs tab), "#shRoast" = team report card (Teams tab)"""
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
         try:
@@ -79,7 +81,7 @@ def render(lid, rid, btn="#shScen"):
             pg.route("**/api/e", lambda r: r.abort())  # don't count bot visits as traffic
             pg.goto(SITE + "/", wait_until="domcontentloaded")
             pg.evaluate("""([lid, rid]) => { localStorage.setItem('ll_myteam', JSON.stringify({[lid]: rid})); for (const k of ['ll_rp_off', 'll_tour', 'll_who_off']) localStorage.setItem(k, '1'); }""", [lid, rid])
-            pg.goto(f"{SITE}/#/l/{lid}/playoffs", wait_until="domcontentloaded")
+            pg.goto(f"{SITE}/#/l/{lid}/{'teams' if btn == '#shRoast' else 'playoffs'}", wait_until="domcontentloaded")
             try:
                 pg.wait_for_selector(btn, timeout=120000)
             except Exception:
@@ -101,7 +103,7 @@ def run(rep, pin, me_id, live, now, x):
     day = now.date().isoformat()
     if rep.get("day") != day:
         rep["day"], rep["n"], rep["users"] = day, 0, {}
-    tweets = x["search"](f"conversation_id:{pin} -is:retweet", rep.get("since"))
+    tweets = x["search"](f"(conversation_id:{pin} OR @fflensapp) -is:retweet -from:fflensapp", rep.get("since"))
     if tweets is None:
         return
     done = rep.setdefault("done", {})
@@ -118,13 +120,18 @@ def run(rep, pin, me_id, live, now, x):
         if rep["users"].get(a, 0) >= 3:
             continue
         who = rep.setdefault("who", {})
-        team, err = find_team(t.get("text", ""), who.get(a))
+        txt = t.get("text", "")
+        in_pin = t.get("conversation_id") == str(pin)
+        roast = bool(re.search(r"\b(roast|rate|grade)", txt, re.I))
+        team, err = find_team(txt, who.get(a))
+        if not team and not in_pin:
+            continue  # a mention we can't act on: stay quiet rather than reply to someone who didn't ask
         if team:
             who[a] = team["user"]
         png, text = None, err
         if team:
             try:
-                png, summary = render(team["lid"], team["rid"])
+                png, summary = render(team["lid"], team["rid"], "#shRoast" if roast else "#shScen")
                 summary = summary.split("\n")[0]
             except Exception as e:
                 print("reply render failed:", repr(e)[:200]); done.pop(t["id"], None); continue
@@ -132,7 +139,8 @@ def run(rep, pin, me_id, live, now, x):
                 text = ("The playoffs have started in " + team["league"] + ", so there are no odds left to run. Good luck!") if summary == "playoffs over" else None
             else:
                 more = f"\n\nYou're in {team['n']} leagues: reply with another league's name to run that one." if team["n"] > 1 else ""
-                text = f"{team['league']}: {summary}{more}"
+                tail = "" if roast else "\n\nWant your team roasted? Reply \"roast\"."
+                text = f"{team['league']}: {summary}{more}{tail}"
         if not text:
             continue
         text = text if len(text) <= 280 else text[:277] + "…"

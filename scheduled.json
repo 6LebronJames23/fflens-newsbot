@@ -38,5 +38,43 @@
    ],
    "note": "6,000 simulated seasons · free, no login"
   }
+ },
+ {
+  "key": "pin-roast-2026-11",
+  "at": "2026-11-08T15:30:00Z",
+  "text": "🔥 Want your fantasy team roasted?\n\nReply with your Sleeper username and the word \"roast\". I'll grade your team A to F against your league and tell you exactly what's wrong with it.\n\nLeague favorite or full rebuild, nobody's safe.",
+  "card": {
+   "title": "Get your team roasted",
+   "subtitle": "Reply with your Sleeper username + \"roast\"",
+   "badge": "A to F",
+   "badge_color": "warn",
+   "rows": [
+    [
+     "Team grade",
+     "C",
+     "warn"
+    ],
+    [
+     "Power rank",
+     "7th/12"
+    ],
+    [
+     "Points left on your bench",
+     "200",
+     "bad"
+    ],
+    [
+     "Your WR room",
+     "Worst in the league",
+     "bad"
+    ],
+    [
+     "Playoff odds",
+     "60%",
+     "good"
+    ]
+   ],
+   "note": "Real league data from Sleeper · free"
+  }
  }
 ]

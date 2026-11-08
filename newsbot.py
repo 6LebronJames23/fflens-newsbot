@@ -24,10 +24,10 @@ BAD = {"Out", "IR", "Doubtful", "PUP", "Sus"}
 OK_BEFORE = {None, "", "Questionable", "Probable"}
 # fantasy-relevant = inside these position ranks (redraft) or the dynasty Superflex top 150
 REL = {"QB": 32, "RB": 70, "WR": 84, "TE": 28}
-STAR = {"QB": 10, "RB": 16, "WR": 16, "TE": 10}  # stars: even a Questionable tag is news
+STAR = {"QB": 6, "RB": 10, "WR": 12, "TE": 5}  # stars: even a Questionable tag is news
 # OUT/IR/roster-move posts only for players people actually start (or dynasty top 75): fewer, better posts
-STARTER = {"QB": 18, "RB": 32, "WR": 36, "TE": 12}
-PER_RUN, PER_DAY = 4, 12
+STARTER = {"QB": 12, "RB": 20, "WR": 24, "TE": 8}  # injury/move news only for real starters (the wire accounts beat us to the rest)
+PER_RUN, PER_DAY = 3, 8
 STATUS_TXT = {"Out": "ruled OUT", "IR": "placed on IR", "Doubtful": "listed as DOUBTFUL", "PUP": "placed on PUP", "Sus": "suspended"}
 CTX = ssl.create_default_context(cafile="/etc/ssl/cert.pem") if sys.platform == "darwin" and os.path.exists("/etc/ssl/cert.pem") else None
 
@@ -198,7 +198,7 @@ def main(dry):
         state["ranks"], state["ranks_ts"] = {"red": ranks(False), "dyn": ranks(True)}, now.timestamp()
     red, dyn = state["ranks"]["red"], state["ranks"]["dyn"]
     relevant = lambda pid, pos: (pid in red and red[pid]["prank"] <= REL.get(pos, 0)) or (pid in dyn and dyn[pid]["rank"] <= 200)
-    starter = lambda pid, pos: (pid in red and red[pid]["prank"] <= STARTER.get(pos, 0)) or (pid in dyn and dyn[pid]["rank"] <= 75)
+    starter = lambda pid, pos: (pid in red and red[pid]["prank"] <= STARTER.get(pos, 0)) or (pid in dyn and dyn[pid]["rank"] <= 40)
     et = now.astimezone(ZoneInfo("America/New_York"))
     # when fantasy X is busiest (ET): lunch and evening on weekdays/Saturday, Sunday morning before kickoff
     peak = (10 <= et.hour < 13) if et.weekday() == 6 else (12 <= et.hour < 14 or 19 <= et.hour < 22)
@@ -263,7 +263,7 @@ def main(dry):
                     f"Fantasy impact: {ctx_line(pid, pos)}. Have a backup plan before lock.")
             events.append((800 - red[pid]["prank"], f"q:{pid}:{today}", text, dict(title=name, subtitle=" · ".join(x for x in (pos, team, body) if x), badge="QUESTIONABLE", badge_color="warn",
                            rows=[(lbl, f"{pos}{x[pid]['prank']}") for lbl, x in (("Rest of season", red), ("Dynasty Superflex", dyn)) if pid in x] + [("Have a backup ready", "before lock", "warn")])))
-        elif before in BAD and st in (None, "") and (red.get(pid, {}).get("prank", 99) <= STAR[pos]):
+        elif False:  # "back from injury" posts dropped 2026-11-08: no engagement
             text = f"✅ {name} ({pos}, {team}) no longer carries an injury designation on Sleeper.\n\n{ctx_line(pid, pos)}. Back in lineups?"
             events.append((500 - red[pid]["prank"], f"back:{pid}:{today}", text))
 
@@ -281,10 +281,10 @@ def main(dry):
             events.append((score - 50, f"starter:{pid}:{c['team']}", f"📈 {name} is now listed as the {pos}1 on {c['team']}'s depth chart (was {pos}{c['was']}).\n\n{ctx_line(pid, pos)}{f' · {adds24[pid]:,} Sleeper adds in 24h' if pid in adds24 else ''}. Bigger role this week."))
 
     # waiver spikes: top of the 6-hour adds list
-    for i, t in enumerate(adds6[:3]):
+    for i, t in enumerate(adds6[:1]):  # only the single hottest add, and only when it's a real spike
         pid, n = t["player_id"], t["count"]
         name, pos, team = info(pid)
-        if pos not in POS4 or n < 10000:
+        if pos not in POS4 or n < 20000:
             continue
         key = f"spike:{pid}"
         last = posted.get(key)
@@ -453,6 +453,23 @@ def main(dry):
         except Exception as e:
             print("race post failed:", repr(e)[:300])
 
+    # X polls got ~0 votes, so the debates go out as image posts that ask for a reply instead (replies are what X ranks on)
+    asks = {"waivers": "Reply with your pick 👇", "buysell": "Buy, sell or hold? Reply 👇", "trade": "Accept or decline? Reply 👇",
+            "startsit": "Reply A or B 👇", "take": "Agree or disagree? Reply 👇"}
+    for i, (score, key, text, *spec) in enumerate(events):
+        if key not in polls:
+            continue
+        kind = key.split(":")[1]
+        opts = polls[key]
+        head = text.split("\n")[0]
+        title = (head[2:].strip() if not head[:1].isalnum() else head).rstrip(":")
+        rows = [(f"{chr(65 + j)}  {o}" if kind in ("startsit", "waivers") else o, "", "blue") for j, o in enumerate(opts)]
+        body = text.rsplit("\n\n", 1)[0] if kind != "take" else text
+        if kind == "startsit":
+            for j, o in enumerate(opts):
+                body = body.replace(f"\n{o} ", f"\n{chr(65 + j)}: {o} ", 1) if f"\n{o} " in body else body
+        events[i] = (score, key, body + "\n\n" + asks.get(kind, "Reply 👇"), dict(title=title[:60], subtitle="Your call", rows=rows[:6]))
+
     out = []
     for score, key, text, *spec in sorted(events, key=lambda e: -e[0]):
         if key in posted or len(out) >= PER_RUN or sent_today + len(out) >= PER_DAY:
@@ -473,17 +490,17 @@ def main(dry):
             if it.get("link"):
                 links.add(it["key"])
     for key, text, spec in out:
-        png = spec if isinstance(spec, bytes) else make_card(spec) if spec and key not in polls else None  # X doesn't allow a poll and an image together
+        png = spec if isinstance(spec, bytes) else make_card(spec) if spec else None
         if live:
             media = upload_media(png) if png else None
-            code, res = post_x(text, allow_link=key in links, poll=polls.get(key), media=media)
+            code, res = post_x(text, allow_link=key in links, media=media)
             print(f"[{code}] {key} -> {res}{' (with image)' if media else ''}")
             if code not in (200, 201):
                 continue
             if key.startswith("pin-"):
                 state["pin"] = res  # replies under this post get answered automatically (replies.py)
         else:
-            print(f"--- DRY RUN ({key}) ---\n{text}\n" + (f"[poll] {polls[key]}\n" if key in polls else "") + ("[image]\n" if png else ""))
+            print(f"--- DRY RUN ({key}) ---\n{text}\n" + ("[image]\n" if png else ""))
             if png:
                 os.makedirs(os.path.join(HERE, "dry-cards"), exist_ok=True)
                 open(os.path.join(HERE, "dry-cards", key.replace(":", "_") + ".png"), "wb").write(png)
