@@ -278,7 +278,10 @@ def main(dry):
             events.append((score, f"move:{pid}:{c.get('to') or 'FA'}", f"🔁 {c['name']} ({pos}) {what}.\n\nFantasy impact: {ctx_line(pid, pos)}. New role, new value: check your trade offers."))
         elif c["t"] == "starter":
             name = info(pid)[0]
-            events.append((score - 50, f"starter:{pid}:{c['team']}", f"📈 {name} is now listed as the {pos}1 on {c['team']}'s depth chart (was {pos}{c['was']}).\n\n{ctx_line(pid, pos)}{f' · {adds24[pid]:,} Sleeper adds in 24h' if pid in adds24 else ''}. Bigger role this week."))
+            # moving up the depth chart isn't a bigger role yet if he's hurt (2026-12-29: Bijan RB1 but Out, knee)
+            hurt, part = (players.get(pid) or {}).get("injury_status"), (players.get(pid) or {}).get("injury_body_part")
+            role = f"But he's still listed as {hurt.upper()}{f' ({part.lower()})' if part else ''}, so check his status before lock." if hurt else "Bigger role this week."
+            events.append((score - 50, f"starter:{pid}:{c['team']}", f"📈 {name} is now listed as the {pos}1 on {c['team']}'s depth chart (was {pos}{c['was']}).\n\n{ctx_line(pid, pos)}{f' · {adds24[pid]:,} Sleeper adds in 24h' if pid in adds24 else ''}. {role}"))
 
     # waiver spikes: top of the 6-hour adds list
     for i, t in enumerate(adds6[:1]):  # only the single hottest add, and only when it's a real spike
